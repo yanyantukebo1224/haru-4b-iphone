@@ -66,6 +66,7 @@ private struct ConversationView: View {
     @State private var showTiming = false
     @State private var importKind: ImportKind = .model
     @State private var showImporter = false
+    @State private var showVoiceRecorder = false
     @State private var importing = false
     @State private var error: String?
     @State private var downloadTask: Task<Void, Never>?
@@ -345,8 +346,19 @@ private struct ConversationView: View {
                         }
                     }
                     .disabled(!canConfigure)
-                    Button("参照音声をファイルから選ぶ") { choose(.reference) }
+                    Button {
+                        showVoiceRecorder = true
+                    } label: {
+                        Label("声を録音して登録", systemImage: "mic.badge.plus")
+                    }
+                    .disabled(!canConfigure)
+                    Button("音声ファイルから登録") { choose(.reference) }
                         .disabled(!canConfigure)
+                    if hasCustomVoice {
+                        Label("登録済み音声を端末内に保存済み", systemImage: "checkmark.circle")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Section("モデル") {
                     Picker("推論エンジン", selection: $engine) {
@@ -404,6 +416,11 @@ private struct ConversationView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完了") { showSettings = false }
+                }
+            }
+            .sheet(isPresented: $showVoiceRecorder) {
+                HaruVoiceRecorder { url in
+                    importFile(.success(url))
                 }
             }
             .fileImporter(isPresented: $showImporter,
@@ -659,5 +676,167 @@ private struct HaruInstructionsEditor: View {
                 .disabled(!isValid)
             }
         }
+    }
+}
+
+private struct HaruVoiceRecorder: View {
+    @Environment(\\.dismiss) private var dismiss
+    let onSave: (URL) -> Void
+
+    @State private var recorder: AVAudioRecorder?
+    @State private var player: AVAudioPlayer?
+    @State private var recordingURL: URL?
+    @State private var isRecording = false
+    @State private var isPlaying = false
+    @State private var permissionDenied = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 22) {
+                Image(systemName: isRecording ? "waveform.circle.fill" : "waveform.circle")
+                    .font(.system(size: 64))
+                    .foregroundStyle(isRecording ? .red : .cyan)
+                Text(isRecording ? "録音中…" : recordingURL == nil ? "登録する声を録音" : "録音できました")
+                    .font(.title2.bold())
+                Text("静かな場所で、普段の声で10〜20秒ほど話してください。録音はこの端末内で処理されます。")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                if isRecording {
+                    Button(role: .destructive, action: stopRecording) {
+                        Label("録音を終了", systemImage: "stop.circle.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else if let recordingURL {
+                    Button {
+                        playRecording(recordingURL)
+                    } label: {
+                        Label(isPlaying ? "再生中" : "録音を再生", systemImage: isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    Button {
+                        startRecording()
+                    } label: {
+                        Label("録り直す", systemImage: "arrow.counterclockwise")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    Button {
+                        stopPlayback()
+                        onSave(recordingURL)
+                        dismiss()
+                    } label: {
+                        Label("この音声を登録", systemImage: "checkmark.circle.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    Button(action: startRecording) {
+                        Label("録音を開始", systemImage: "mic.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                if permissionDenied {
+                    Text("マイクが許可されていません。iPhoneの「設定」からHaru 4B AIのマイクを許可してください。")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                }
+                if let error {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(24)
+            .navigationTitle("声の登録")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("キャンセル") {
+                        stopPlayback()
+                        if isRecording { stopRecording() }
+                        if let recordingURL { try? FileManager.default.removeItem(at: recordingURL) }
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .onDisappear {
+            if isRecording { stopRecording() }
+            stopPlayback()
+        }
+    }
+
+    private func startRecording() {
+        stopPlayback()
+        permissionDenied = false
+        error = nil
+        AVAudioApplication.requestRecordPermission { granted in
+            DispatchQueue.main.async {
+                guard granted else {
+                    permissionDenied = true
+                    return
+                }
+                do {
+                    let session = AVAudioSession.sharedInstance()
+                    try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+                    try session.setActive(true)
+                    let url = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("haru-voice-\\(UUID().uuidString).m4a")
+                    let settings: [String: Any] = [
+                        AVFormatIDKey: kAudioFormatMPEG4AAC,
+                        AVSampleRateKey: 24_000,
+                        AVNumberOfChannelsKey: 1,
+                        AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue
+                    ]
+                    let nextRecorder = try AVAudioRecorder(url: url, settings: settings)
+                    guard nextRecorder.record() else {
+                        throw NSError(domain: "HaruVoiceRecorder", code: 1,
+                                      userInfo: [NSLocalizedDescriptionKey: "録音を開始できませんでした。"])
+                    }
+                    if let previousURL = recordingURL { try? FileManager.default.removeItem(at: previousURL) }
+                    recordingURL = url
+                    recorder = nextRecorder
+                    isRecording = true
+                } catch {
+                    self.error = error.localizedDescription
+                    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                }
+            }
+        }
+    }
+
+    private func stopRecording() {
+        recorder?.stop()
+        recorder = nil
+        isRecording = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    private func playRecording(_ url: URL) {
+        stopPlayback()
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default)
+            try session.setActive(true)
+            let nextPlayer = try AVAudioPlayer(contentsOf: url)
+            nextPlayer.play()
+            player = nextPlayer
+            isPlaying = true
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func stopPlayback() {
+        player?.stop()
+        player = nil
+        isPlaying = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
