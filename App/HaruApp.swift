@@ -98,6 +98,7 @@ private struct ConversationView: View {
                             .multilineTextAlignment(.center)
                             primaryAction
                         }
+                        configurationSummary
                         conversationControls
                     }
                     .frame(maxWidth: 420)
@@ -213,6 +214,71 @@ private struct ConversationView: View {
         .frame(maxWidth: 246)
         .opacity(actionEnabled ? 1 : 0.52)
         .disabled(!actionEnabled)
+    }
+
+    private var configurationSummary: some View {
+        VStack(spacing: 12) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Label("推論エンジン", systemImage: "cpu")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(engine.label)
+                        .font(.headline)
+                }
+                Spacer(minLength: 12)
+                VStack(alignment: .trailing, spacing: 5) {
+                    Label("返答の声", systemImage: "waveform")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(voice.label)
+                        .font(.headline)
+                }
+            }
+
+            Divider().overlay(.white.opacity(0.12))
+
+            HStack(alignment: .center, spacing: 10) {
+                Label("モデル", systemImage: "shippingbox")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text(model == nil ? "未準備" : "準備済み")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(model == nil ? Self.liveAccent : Self.accent)
+                    if let model {
+                        Text(model.lastPathComponent)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        if let bytes = storedModels.first(where: { $0.url.standardizedFileURL == model.standardizedFileURL })?.bytes {
+                            Text(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+
+            Button {
+                showSettings = true
+            } label: {
+                Label("モデル・音声の設定", systemImage: "slider.horizontal.3")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .tint(.white.opacity(0.9))
+            .disabled(audio.status != .idle || checkingFiles || importing || downloadTask != nil)
+        }
+        .padding(16)
+        .frame(maxWidth: 420)
+        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 22))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22)
+                .stroke(.white.opacity(0.10), lineWidth: 1)
+        }
+        .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder private var conversationControls: some View {
