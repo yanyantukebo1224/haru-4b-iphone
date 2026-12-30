@@ -284,7 +284,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = App/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Haru-4B";
+				INFOPLIST_KEY_CFBundleDisplayName = "Haru 4B AI";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Haru-4Bと日本語で会話するためにマイクを使います。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -314,7 +314,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = App/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Haru-4B";
+				INFOPLIST_KEY_CFBundleDisplayName = "Haru 4B AI";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Haru-4Bと日本語で会話するためにマイクを使います。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
