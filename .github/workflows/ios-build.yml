@@ -24,6 +24,14 @@ jobs:
           swift --version
           sw_vers
 
+      # Xcode 26+ ships Metal as an optional component. MLX Swift compiles
+      # Metal kernels during the iOS build, so install and verify it first.
+      - name: Install and verify Metal Toolchain
+        run: |
+          xcodebuild -downloadComponent metalToolchain
+          xcrun --find metal
+          xcrun metal -v
+
       - name: Resolve Swift packages
         run: |
           xcodebuild -resolvePackageDependencies \
