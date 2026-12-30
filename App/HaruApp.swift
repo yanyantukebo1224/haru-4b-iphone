@@ -1,3 +1,4 @@
+import AVFoundation
 import HaruKit
 import SwiftUI
 import UniformTypeIdentifiers
