@@ -184,11 +184,13 @@ public final class HaruConversation: NSObject, ObservableObject {
             } catch { self.pause(job, error: error) }
         }
         audioRetry = retry
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: retry)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: retry)
     }
 
     private func pause(_ job: HaruRun, error: Error? = nil) {
         guard run === job else { return }
+        // Keep the inference worker blocked in HaruRun.consume while audio is unavailable.
+        // The loaded MLX/speech.cpp session remains strongly retained for Resume.
         job.endCapture()
         closeAudio()
         if let error { failure = error }
