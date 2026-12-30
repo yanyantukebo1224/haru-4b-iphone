@@ -119,7 +119,7 @@ private final class HaruMicInput {
                 : ProcessInfo.processInfo.systemUptime - Double(pcm.count) / output.format.sampleRate
             capture(pcm, time)
             let now = ProcessInfo.processInfo.systemUptime
-            if now - lastLevelTime >= 0.08 {
+            if now - lastLevelTime >= 0.20 {
                 lastLevelTime = now
                 let rms = sqrt(pcm.reduce(Float.zero) { $0 + $1 * $1 } / Float(pcm.count))
                 let value = min(1, max(0, (20 * log10(max(rms, 0.0001)) + 55) / 45))

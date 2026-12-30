@@ -309,37 +309,60 @@ enum HaruTimeScale {
 struct HaruCaptureBuffer {
     private static let frame = HaruSession.frameSamples
     private static let rate = HaruSession.sampleRate
-    private var pending: [Float] = []
+    private static let capacity = 4 * HaruSession.frameSamples
+
+    // Fixed-size FIFO avoids shifting the remaining samples on every pop.
+    private var storage = Array(repeating: Float.zero, count: capacity)
+    private var readIndex = 0
+    private var writeIndex = 0
+    private var pendingCount = 0
     private var pendingEnd = 0.0
     private(set) var discardedSamples = 0
     private(set) var compressedSamples = 0
 
-    var hasFrame: Bool { pending.count >= Self.frame }
+    var hasFrame: Bool { pendingCount >= Self.frame }
 
     mutating func append(_ samples: [Float], at hostTime: Double) {
-        pending += samples
-        pendingEnd = hostTime + Double(samples.count) / Self.rate
-        // Bound the queue even if the GPU stalls completely. Normally the
-        // worker removes the surplus gradually in pop().
-        let excess = pending.count - 4 * Self.frame
-        if excess > 0 {
-            pending.removeFirst(excess)
-            discardedSamples += excess
+        let incoming = samples.count
+        guard incoming > 0 else { return }
+
+        // Preserve the newest samples if a callback exceeds the queue capacity.
+        let sourceStart = max(0, incoming - Self.capacity)
+        let accepted = incoming - sourceStart
+        let overflow = max(0, pendingCount + accepted - Self.capacity)
+        if overflow > 0 {
+            readIndex = (readIndex + overflow) % Self.capacity
+            pendingCount -= overflow
+            discardedSamples += overflow
         }
+        if sourceStart > 0 { discardedSamples += sourceStart }
+
+        for sample in samples[sourceStart...] {
+            storage[writeIndex] = sample
+            writeIndex = (writeIndex + 1) % Self.capacity
+        }
+        pendingCount += accepted
+        pendingEnd = hostTime + Double(incoming) / Self.rate
     }
 
     mutating func pop() -> ([Float], Double)? {
         guard hasFrame else { return nil }
-        let extra = min(Self.frame / 2, max(0, pending.count - Self.frame - Self.frame / 8))
+        let extra = min(Self.frame / 2, max(0, pendingCount - Self.frame - Self.frame / 8))
         let length = Self.frame + extra
-        let samples = Array(pending.prefix(length))
-        pending.removeFirst(length)
+        var result = Array(repeating: Float.zero, count: length)
+        for index in 0..<length {
+            result[index] = storage[readIndex]
+            readIndex = (readIndex + 1) % Self.capacity
+        }
+        pendingCount -= length
         compressedSamples += extra
-        return (samples, pendingEnd - Double(pending.count) / Self.rate)
+        return (result, pendingEnd - Double(pendingCount) / Self.rate)
     }
 
     mutating func clear() {
-        pending.removeAll(keepingCapacity: true)
+        readIndex = 0
+        writeIndex = 0
+        pendingCount = 0
     }
 }
 #endif
