@@ -1,5 +1,9 @@
 name: iOS build
 
+concurrency:
+  group: haru-ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
@@ -10,16 +14,16 @@ permissions:
 
 jobs:
   build-iphone:
-    # GitHub-hosted Apple Silicon runner with macOS 27 + Xcode 27
-    runs-on: xcode-27
+    # Use a standard GitHub-hosted Apple Silicon image instead of a custom xcode-27 label.
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode 27
+      - name: Select available Xcode
         run: |
-          sudo xcode-select -s /Applications/Xcode_27.3.app
+          xcode-select -p
           xcodebuild -version
           swift --version
           sw_vers
