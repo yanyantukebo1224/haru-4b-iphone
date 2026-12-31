@@ -705,7 +705,7 @@ private struct ConversationView: View {
             voiceLibraryData = (try? JSONEncoder().encode(savedVoices)) ?? Data()
             if voiceID == item.id { voiceID = "male" }
         } catch {
-            error = error.localizedDescription
+            self.error = error.localizedDescription
         }
     }
 
