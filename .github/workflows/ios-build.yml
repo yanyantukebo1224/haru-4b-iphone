@@ -61,7 +61,7 @@ jobs:
           rm -rf "$PAYLOAD" "$IPA"
           mkdir -p "$PAYLOAD"
           ditto "$APP" "$PAYLOAD/Haru.app"
-          ditto -c -k --sequesterRsrc "$PAYLOAD" "$IPA"
+          ditto -c -k --sequesterRsrc --keepParent "$PAYLOAD" "$IPA"
           test -s "$IPA"
           unzip -t "$IPA"
           unzip -l "$IPA" | grep -q 'Payload/Haru.app/Info.plist'
