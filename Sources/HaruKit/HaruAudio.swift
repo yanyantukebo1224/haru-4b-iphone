@@ -132,10 +132,11 @@ private final class HaruMicInput {
 private struct HaruAudioStartFailure: LocalizedError {
     let stage: String
     let underlying: Error
+    let audioContext: String
 
     var errorDescription: String? {
         let error = underlying as NSError
-        return "音声初期化の「\(stage)」で失敗しました（\(error.domain) / \(error.code)）：\(error.localizedDescription)"
+        return "音声初期化の「\(stage)」で失敗しました（\(error.domain) / \(error.code)）：\(error.localizedDescription)\n\(audioContext)"
     }
 }
 
@@ -220,8 +221,14 @@ final class HaruAudio {
             startedAt = ProcessInfo.processInfo.systemUptime
             routeLatencyMs = Int(((session.inputLatency + session.outputLatency) * 1000).rounded())
         } catch {
+            let route = session.currentRoute
+            let inputs = route.inputs.map { "\($0.portType.rawValue):\($0.portName)" }.joined(separator: ", ")
+            let outputs = route.outputs.map { "\($0.portType.rawValue):\($0.portName)" }.joined(separator: ", ")
+            let inputFormat = engine.inputNode.outputFormat(forBus: 0)
+            let outputFormat = engine.outputNode.inputFormat(forBus: 0)
+            let context = "Audio診断: category=\(session.category.rawValue), mode=\(session.mode.rawValue), rate=\(session.sampleRate), buffer=\(session.ioBufferDuration)s, input=[\(inputs)], output=[\(outputs)], micFormat=\(inputFormat.sampleRate)Hz/\(inputFormat.channelCount)ch/\(inputFormat.commonFormat.rawValue), outputFormat=\(outputFormat.sampleRate)Hz/\(outputFormat.channelCount)ch/\(outputFormat.commonFormat.rawValue), engineRunning=\(engine.isRunning), voiceProcessing=\(usesVoiceProcessing)"
             stop()
-            throw HaruAudioStartFailure(stage: stage, underlying: error)
+            throw HaruAudioStartFailure(stage: stage, underlying: error, audioContext: context)
         }
     }
 
