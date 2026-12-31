@@ -11,25 +11,21 @@ struct HaruApp: App {
 }
 
 private enum HaruVoice: String, CaseIterable {
-    case male, female, custom
+    case male, female
 
-    var label: String {
-        switch self {
-        case .male: "男性"
-        case .female: "女性"
-        case .custom: "登録済みの声"
-        }
+    var label: String { self == .male ? "男性" : "女性" }
+    var reference: URL? { self == .male ? HaruReferenceVoice.male.url : HaruReferenceVoice.female.url }
+}
+
+private struct HaruSavedVoice: Identifiable, Codable {
+    let id: String
+    var name: String
+    var filename: String
+    var createdAt: Date
+
+    var url: URL {
+        URL.applicationSupportDirectory.appending(path: "HaruVoices").appending(path: filename)
     }
-
-    var reference: URL? {
-        switch self {
-        case .male: HaruReferenceVoice.male.url
-        case .female: HaruReferenceVoice.female.url
-        case .custom: Self.savedReference
-        }
-    }
-
-    static let savedReference = URL.applicationSupportDirectory.appending(path: "haru-reference.wav")
 }
 
 private struct ConversationView: View {
@@ -55,13 +51,19 @@ private struct ConversationView: View {
     @AppStorage("haru.modelBookmark") private var bookmark = Data()
     @AppStorage("haru.ggufBookmark") private var ggufBookmark = Data()
     @AppStorage("haru.engine") private var engine: HaruEngine = .mlx
-    @AppStorage("haru.voice") private var voice: HaruVoice = .male
+    @AppStorage("haru.voiceID") private var voiceID = "male"
+    @AppStorage("haru.voiceLibrary") private var voiceLibraryData = Data()
     @AppStorage("haru.conversationInstructions") private var instructions: String?
     @State private var model: URL?
     @State private var storedModels: [StoredModel] = []
     @State private var modelToDelete: StoredModel?
     @State private var confirmModelDeletion = false
-    @State private var hasCustomVoice = false
+    @State private var savedVoices: [HaruSavedVoice] = []
+    @State private var pendingVoiceURL: URL?
+    @State private var voiceNameDraft = ""
+    @State private var showVoiceNamePrompt = false
+    @State private var voiceToDelete: HaruSavedVoice?
+    @State private var confirmVoiceDeletion = false
     @State private var checkingFiles = true
     @State private var showSettings = false
     @State private var showTiming = false
@@ -233,7 +235,7 @@ private struct ConversationView: View {
                     Label("返答の声", systemImage: "waveform")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text(voice.label)
+                    Text(selectedVoiceLabel)
                         .font(.headline)
                 }
             }
@@ -341,24 +343,48 @@ private struct ConversationView: View {
                     }
                 }
                 Section("返答の声") {
-                    Picker("声", selection: $voice) {
-                        ForEach(HaruVoice.allCases.filter { $0 != .custom || hasCustomVoice }, id: \.self) {
-                            Text($0.label).tag($0)
+                    Picker("使用する声", selection: $voiceID) {
+                        ForEach(HaruVoice.allCases, id: \.rawValue) { item in
+                            Text(item.label).tag(item.rawValue)
+                        }
+                        ForEach(savedVoices) { item in
+                            Text(item.name).tag(item.id)
                         }
                     }
                     .disabled(!canConfigure)
                     Button {
                         showVoiceRecorder = true
                     } label: {
-                        Label("声を録音して登録", systemImage: "mic.badge.plus")
+                        Label("新しい声を録音", systemImage: "mic.badge.plus")
                     }
                     .disabled(!canConfigure)
-                    Button("音声ファイルから登録") { choose(.reference) }
+                    Button("音声ファイルをライブラリに追加") { choose(.reference) }
                         .disabled(!canConfigure)
-                    if hasCustomVoice {
-                        Label("登録済み音声を端末内に保存済み", systemImage: "checkmark.circle")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                    if !savedVoices.isEmpty {
+                        DisclosureGroup("登録した音声を管理") {
+                            ForEach(savedVoices) { item in
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(item.name)
+                                        Text(item.createdAt, style: .date)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if voiceID == item.id {
+                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.cyan)
+                                    }
+                                    Button(role: .destructive) {
+                                        voiceToDelete = item
+                                        confirmVoiceDeletion = true
+                                    } label: {
+                                        Image(systemName: "trash")
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .disabled(!canConfigure)
+                                }
+                            }
+                        }
                     }
                 }
                 Section("モデル") {
@@ -421,7 +447,9 @@ private struct ConversationView: View {
             }
             .sheet(isPresented: $showVoiceRecorder) {
                 HaruVoiceRecorder { url in
-                    importFile(.success(url))
+                    pendingVoiceURL = url
+                    voiceNameDraft = "登録した声"
+                    showVoiceNamePrompt = true
                 }
             }
             .fileImporter(isPresented: $showImporter,
@@ -433,6 +461,23 @@ private struct ConversationView: View {
                 Button("キャンセル", role: .cancel) {}
             } message: { stored in
                 Text("\(stored.engine.label)のモデル（\(storageDescription(for: stored))）をこのアプリから削除します。再び使うには、ダウンロードするかファイルを用意してください。")
+            }
+            .alert("音声に名前を付ける", isPresented: $showVoiceNamePrompt) {
+                TextField("例：落ち着いた声", text: $voiceNameDraft)
+                Button("保存") { savePendingVoice() }
+                    .disabled(voiceNameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("キャンセル", role: .cancel) {
+                    if let pendingVoiceURL { try? FileManager.default.removeItem(at: pendingVoiceURL) }
+                    pendingVoiceURL = nil
+                }
+            } message: {
+                Text("ライブラリで見分けられる名前を付けてください。")
+            }
+            .confirmationDialog("この音声を削除しますか？", isPresented: $confirmVoiceDeletion, presenting: voiceToDelete) { item in
+                Button("削除", role: .destructive) { deleteVoice(item) }
+                Button("キャンセル", role: .cancel) {}
+            } message: { item in
+                Text("「\\(item.name)」をライブラリから削除します。")
             }
             .task {
                 if canConfigure { restoreFiles() }
@@ -508,8 +553,11 @@ private struct ConversationView: View {
                 self.error = "モデルの場所を選び直してください。"
             }
         }
-        hasCustomVoice = FileManager.default.fileExists(atPath: HaruVoice.savedReference.path)
-        if !hasCustomVoice && voice == .custom { voice = .male }
+        savedVoices = (try? JSONDecoder().decode([HaruSavedVoice].self, from: voiceLibraryData)) ?? []
+        if !savedVoices.contains(where: { $0.id == voiceID }) &&
+            !HaruVoice.allCases.contains(where: { $0.rawValue == voiceID }) {
+            voiceID = "male"
+        }
     }
 
     private var downloadStatus: String {
@@ -592,18 +640,24 @@ private struct ConversationView: View {
                         return try url.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil,
                                                     relativeTo: nil)
                     }
-                    let destination = HaruVoice.savedReference
-                    try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
-                                                            withIntermediateDirectories: true)
-                    try HaruReferenceVoice.importFile(from: url, to: destination)
-                    return nil
+                    let accessing = url.startAccessingSecurityScopedResource()
+                    defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+                    let temporary = FileManager.default.temporaryDirectory
+                        .appending(path: "haru-import-\\(UUID().uuidString).wav")
+                    try HaruReferenceVoice.importFile(from: url, to: temporary)
+                    return temporary
                 }.value
                 if let newBookmark {
                     if selectedEngine == .mlx { bookmark = newBookmark } else { ggufBookmark = newBookmark }
                     model = url
+                } else if let newVoice = newBookmark {
+                    pendingVoiceURL = URL(fileURLWithPath: String(decoding: newVoice, as: UTF8.self))
+                    voiceNameDraft = url.deletingPathExtension().lastPathComponent
+                    showVoiceNamePrompt = true
                 } else {
-                    hasCustomVoice = true
-                    voice = .custom
+                    pendingVoiceURL = url
+                    voiceNameDraft = url.deletingPathExtension().lastPathComponent
+                    showVoiceNamePrompt = true
                 }
             } catch {
                 self.error = error.localizedDescription
@@ -611,11 +665,58 @@ private struct ConversationView: View {
         }
     }
 
+    private var selectedVoiceLabel: String {
+        HaruVoice(rawValue: voiceID)?.label ?? savedVoices.first(where: { $0.id == voiceID })?.name ?? "男性"
+    }
+
+    private var selectedVoiceReference: URL? {
+        if let builtIn = HaruVoice(rawValue: voiceID) { return builtIn.reference }
+        return savedVoices.first(where: { $0.id == voiceID })?.url
+    }
+
+    private func savePendingVoice() {
+        guard let source = pendingVoiceURL else { return }
+        let name = voiceNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        do {
+            let directory = URL.applicationSupportDirectory.appending(path: "HaruVoices")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let id = UUID().uuidString
+            let destination = directory.appending(path: "\\(id).wav")
+            if source.pathExtension.lowercased() == "wav" {
+                try FileManager.default.copyItem(at: source, to: destination)
+            } else {
+                try HaruReferenceVoice.importFile(from: source, to: destination)
+            }
+            let item = HaruSavedVoice(id: id, name: name, filename: "\\(id).wav", createdAt: Date())
+            savedVoices.append(item)
+            voiceLibraryData = (try? JSONEncoder().encode(savedVoices)) ?? Data()
+            voiceID = item.id
+            try? FileManager.default.removeItem(at: source)
+            pendingVoiceURL = nil
+            error = nil
+        } catch {
+            self.error = "音声を保存できませんでした: \\(error.localizedDescription)"
+        }
+    }
+
+    private func deleteVoice(_ item: HaruSavedVoice) {
+        guard canConfigure else { return }
+        do {
+            try FileManager.default.removeItem(at: item.url)
+            savedVoices.removeAll { $0.id == item.id }
+            voiceLibraryData = (try? JSONEncoder().encode(savedVoices)) ?? Data()
+            if voiceID == item.id { voiceID = "male" }
+        } catch {
+            error = error.localizedDescription
+        }
+    }
+
     private func toggleMicrophone() {
         error = nil
         switch audio.status {
         case .idle:
-            guard let model, let reference = voice.reference else { return }
+            guard let model, let reference = selectedVoiceReference else { return }
             do { try audio.start(engine: engine, model: model, reference: reference, instructions: instructions) }
             catch { self.error = error.localizedDescription }
         case .running, .connecting:
