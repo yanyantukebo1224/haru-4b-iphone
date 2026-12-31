@@ -52,16 +52,24 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/HaruDerivedData" \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Package app artifact
+      - name: Package and validate unsigned IPA
         run: |
           APP="$RUNNER_TEMP/HaruDerivedData/Build/Products/Release-iphoneos/Haru.app"
+          PAYLOAD="$RUNNER_TEMP/Payload"
+          IPA="$RUNNER_TEMP/Haru-4B-AI-unsigned.ipa"
           test -d "$APP"
-          ditto -c -k --sequesterRsrc --keepParent "$APP" "$RUNNER_TEMP/Haru-4B-AI-unsigned.zip"
+          rm -rf "$PAYLOAD" "$IPA"
+          mkdir -p "$PAYLOAD"
+          ditto "$APP" "$PAYLOAD/Haru.app"
+          ditto -c -k --sequesterRsrc "$PAYLOAD" "$IPA"
+          test -s "$IPA"
+          unzip -t "$IPA"
+          unzip -l "$IPA" | grep -q 'Payload/Haru.app/Info.plist'
 
-      - name: Upload unsigned app
+      - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Haru-4B-AI-iPhone-unsigned
-          path: ${{ runner.temp }}/Haru-4B-AI-unsigned.zip
+          name: Haru-4B-AI-iPhone-unsigned-IPA
+          path: ${{ runner.temp }}/Haru-4B-AI-unsigned.ipa
           if-no-files-found: error
           retention-days: 7

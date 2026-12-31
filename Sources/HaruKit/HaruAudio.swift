@@ -129,6 +129,16 @@ private final class HaruMicInput {
     }
 }
 
+private struct HaruAudioStartFailure: LocalizedError {
+    let stage: String
+    let underlying: Error
+
+    var errorDescription: String? {
+        let error = underlying as NSError
+        return "音声初期化の「\(stage)」で失敗しました（\(error.domain) / \(error.code)）：\(error.localizedDescription)"
+    }
+}
+
 final class HaruAudio {
     let engine = AVAudioEngine()
     let usesVoiceProcessing: Bool
@@ -153,6 +163,7 @@ final class HaruAudio {
                level: @escaping (Float) -> Void) throws {
         previous = (session.category, session.mode, session.categoryOptions)
         previousBufferDuration = session.preferredIOBufferDuration
+        var stage = "AVAudioSessionのカテゴリ設定"
         do {
             try session.setCategory(.playAndRecord, mode: usesVoiceProcessing ? .voiceChat : .default,
                                     options: [.defaultToSpeaker, .allowBluetoothHFP])
@@ -161,13 +172,19 @@ final class HaruAudio {
                 previousEchoPreference = session.prefersEchoCancelledInput
                 try? session.setPrefersEchoCancelledInput(true)
             }
+            stage = "AVAudioSessionの有効化"
             try session.setActive(true)
             let input = engine.inputNode
-            if usesVoiceProcessing { try input.setVoiceProcessingEnabled(true) }
+            if usesVoiceProcessing {
+                stage = "Voice Processingの有効化"
+                try input.setVoiceProcessingEnabled(true)
+            }
+            stage = "マイク入力フォーマットの確認"
             let source = input.outputFormat(forBus: 0)
             guard source.sampleRate > 0, source.channelCount > 0,
                   source.commonFormat == .pcmFormatFloat32 else { throw HaruError.audioFormat }
             playback.enqueue(first, capturedEnd: 0)
+            stage = "再生ノードの作成"
             let sourceNode = AVAudioSourceNode(format: format) { [playback] silence, time, count, buffers in
                 guard let buffer = UnsafeMutableAudioBufferListPointer(buffers).first,
                       let samples = buffer.mData?.assumingMemoryBound(to: Float.self),
@@ -179,8 +196,10 @@ final class HaruAudio {
                 return noErr
             }
             self.sourceNode = sourceNode
+            stage = "再生グラフへの接続"
             engine.attach(sourceNode)
             engine.connect(sourceNode, to: engine.mainMixerNode, format: format)
+            stage = "マイク入力コンバーターの作成"
             let mic = try HaruMicInput(source: source, format: format, capture: { [playback] samples, time in
                 playback.begin(firstCapture: time)
                 capture(samples, time)
@@ -189,17 +208,20 @@ final class HaruAudio {
             // Capture from the input node's tap instead of connecting a custom
             // sink node into the input graph. Some iOS routes/devices reject
             // that graph with CoreAudio's opaque "nope" (1852797029) error.
+            stage = "マイク入力タップの登録"
             input.installTap(onBus: 0, bufferSize: 1024, format: source) { buffer, time in
                 mic.push(buffer.audioBufferList, count: Int(buffer.frameLength), hostTime: time.hostTime)
             }
             tappedInput = input
+            stage = "AVAudioEngineの準備"
             engine.prepare()
+            stage = "AVAudioEngineの起動"
             try engine.start()
             startedAt = ProcessInfo.processInfo.systemUptime
             routeLatencyMs = Int(((session.inputLatency + session.outputLatency) * 1000).rounded())
         } catch {
             stop()
-            throw error
+            throw HaruAudioStartFailure(stage: stage, underlying: error)
         }
     }
 

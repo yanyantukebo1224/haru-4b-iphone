@@ -142,7 +142,7 @@ public final class HaruConversation: NSObject, ObservableObject {
         preparedAudio = nil
         routeRestartAttempted = false
         do { try openAudio(run, first: first, voiceProcessing: true) }
-        catch { retryAudioWithoutVoiceProcessing(run, first: first) }
+        catch { retryAudioWithoutVoiceProcessing(run, first: first, previousError: error) }
     }
 
     private func openAudio(_ job: HaruRun, first: [Float], voiceProcessing: Bool) throws {
@@ -178,7 +178,8 @@ public final class HaruConversation: NSObject, ObservableObject {
         }
     }
 
-    private func retryAudioWithoutVoiceProcessing(_ job: HaruRun, first: [Float]? = nil) {
+    private func retryAudioWithoutVoiceProcessing(_ job: HaruRun, first: [Float]? = nil,
+                                                   previousError: Error? = nil) {
         job.endCapture()
         closeAudio()
         let retry = DispatchWorkItem { [weak self, weak job] in
@@ -187,7 +188,16 @@ public final class HaruConversation: NSObject, ObservableObject {
             do {
                 try self.openAudio(job, first: first ?? Array(repeating: 0, count: HaruSession.frameSamples),
                                    voiceProcessing: false)
-            } catch { self.pause(job, error: error) }
+            } catch {
+                let message: String
+                if let previousError {
+                    message = "音声初期化に2回失敗しました。\nVoice Processingあり: \(previousError.localizedDescription)\nVoice Processingなし: \(error.localizedDescription)"
+                } else {
+                    message = error.localizedDescription
+                }
+                self.pause(job, error: NSError(domain: "HaruAudioFallback", code: 1,
+                    userInfo: [NSLocalizedDescriptionKey: message]))
+            }
         }
         audioRetry = retry
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: retry)
