@@ -477,7 +477,7 @@ private struct ConversationView: View {
                 Button("削除", role: .destructive) { deleteVoice(item) }
                 Button("キャンセル", role: .cancel) {}
             } message: { item in
-                Text("「\\(item.name)」をライブラリから削除します。")
+                Text("「\(item.name)」をライブラリから削除します。")
             }
             .task {
                 if canConfigure { restoreFiles() }
@@ -632,30 +632,27 @@ private struct ConversationView: View {
             defer { importing = false }
             do {
                 let url = try result.get()
-                let newBookmark = try await Task.detached(priority: .userInitiated) { () -> Data? in
+                let imported = try await Task.detached(priority: .userInitiated) { () -> (bookmark: Data?, voiceURL: URL?) in
                     if kind == .model {
                         _ = try selectedEngine.modelBytes(at: url)
                         let accessing = url.startAccessingSecurityScopedResource()
                         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-                        return try url.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil,
-                                                    relativeTo: nil)
+                        let data = try url.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil,
+                                                        relativeTo: nil)
+                        return (data, nil)
                     }
                     let accessing = url.startAccessingSecurityScopedResource()
                     defer { if accessing { url.stopAccessingSecurityScopedResource() } }
                     let temporary = FileManager.default.temporaryDirectory
-                        .appending(path: "haru-import-\\(UUID().uuidString).wav")
+                        .appending(path: "haru-import-\(UUID().uuidString).wav")
                     try HaruReferenceVoice.importFile(from: url, to: temporary)
-                    return temporary
+                    return (nil, temporary)
                 }.value
-                if let newBookmark {
+                if let newBookmark = imported.bookmark {
                     if selectedEngine == .mlx { bookmark = newBookmark } else { ggufBookmark = newBookmark }
                     model = url
-                } else if let newVoice = newBookmark {
-                    pendingVoiceURL = URL(fileURLWithPath: String(decoding: newVoice, as: UTF8.self))
-                    voiceNameDraft = url.deletingPathExtension().lastPathComponent
-                    showVoiceNamePrompt = true
-                } else {
-                    pendingVoiceURL = url
+                } else if let newVoice = imported.voiceURL {
+                    pendingVoiceURL = newVoice
                     voiceNameDraft = url.deletingPathExtension().lastPathComponent
                     showVoiceNamePrompt = true
                 }
@@ -682,13 +679,13 @@ private struct ConversationView: View {
             let directory = URL.applicationSupportDirectory.appending(path: "HaruVoices")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let id = UUID().uuidString
-            let destination = directory.appending(path: "\\(id).wav")
+            let destination = directory.appending(path: "\(id).wav")
             if source.pathExtension.lowercased() == "wav" {
                 try FileManager.default.copyItem(at: source, to: destination)
             } else {
                 try HaruReferenceVoice.importFile(from: source, to: destination)
             }
-            let item = HaruSavedVoice(id: id, name: name, filename: "\\(id).wav", createdAt: Date())
+            let item = HaruSavedVoice(id: id, name: name, filename: "\(id).wav", createdAt: Date())
             savedVoices.append(item)
             voiceLibraryData = (try? JSONEncoder().encode(savedVoices)) ?? Data()
             voiceID = item.id
@@ -696,7 +693,7 @@ private struct ConversationView: View {
             pendingVoiceURL = nil
             error = nil
         } catch {
-            self.error = "音声を保存できませんでした: \\(error.localizedDescription)"
+            self.error = "音声を保存できませんでした: \(error.localizedDescription)"
         }
     }
 
@@ -889,7 +886,7 @@ private struct HaruVoiceRecorder: View {
                     try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
                     try session.setActive(true)
                     let url = FileManager.default.temporaryDirectory
-                        .appendingPathComponent("haru-voice-\\(UUID().uuidString).m4a")
+                        .appendingPathComponent("haru-voice-\(UUID().uuidString).m4a")
                     let settings: [String: Any] = [
                         AVFormatIDKey: kAudioFormatMPEG4AAC,
                         AVSampleRateKey: 24_000,
