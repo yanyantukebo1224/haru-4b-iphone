@@ -779,7 +779,7 @@ private struct HaruInstructionsEditor: View {
 }
 
 private struct HaruVoiceRecorder: View {
-    @Environment(\\.dismiss) private var dismiss
+    @Environment(\.dismiss) private var dismiss
     let onSave: (URL) -> Void
 
     @State private var recorder: AVAudioRecorder?
