@@ -91,6 +91,12 @@ public final class HaruConversation: NSObject, ObservableObject {
     private func prepare(_ job: HaruRun, engine: HaruEngine, model: URL, reference: URL, instructions: String?) {
         worker.async { [weak self, weak job] in
             guard let job, job.isActive else { return }
+            // Keep user-selected Files locations accessible while the model is being
+            // read and while the live session may still reference mapped weights.
+            let hasScopedModelAccess = model.startAccessingSecurityScopedResource()
+            defer {
+                if hasScopedModelAccess { model.stopAccessingSecurityScopedResource() }
+            }
             let previousCacheLimit = engine == .mlx ? Memory.cacheLimit : nil
             if previousCacheLimit != nil { Memory.cacheLimit = 128 * 1024 * 1024 }
             defer {
