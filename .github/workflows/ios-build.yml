@@ -15,7 +15,7 @@ permissions:
 jobs:
   build-iphone:
     # Use a standard GitHub-hosted Apple Silicon image instead of a custom xcode-27 label.
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 90
     steps:
       - name: Checkout
