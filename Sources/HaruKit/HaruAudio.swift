@@ -150,7 +150,7 @@ final class HaruAudio {
     let playback: HaruPlayback
     private let session = AVAudioSession.sharedInstance()
     private let format = AVAudioFormat(standardFormatWithSampleRate: HaruSession.sampleRate, channels: 1)!
-    private var sink: AVAudioSinkNode?
+    private var tappedInput: AVAudioInputNode?
     private var sourceNode: AVAudioSourceNode?
     private var mic: HaruMicInput?
     private var previous: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
@@ -215,17 +215,15 @@ final class HaruAudio {
                 capture(samples, time)
             }, level: level)
             self.mic = mic
-            // Use the input -> sink graph used by the upstream implementation.
-            // This keeps capture inside AVAudioEngine's graph instead of relying on
-            // an input tap whose format can be invalidated by route/voice-processing changes.
-            let sink = AVAudioSinkNode { time, count, buffers in
-                mic.push(buffers, count: Int(count), hostTime: time.pointee.mHostTime)
-                return noErr
+            // Capture directly from the hardware input node. A tap avoids
+            // introducing a second terminal node into the engine graph while
+            // playback remains on its independent source-node -> mixer path.
+            stage = "マイク入力タップの設定"
+            self.tappedInput = input
+            input.installTap(onBus: 0, bufferSize: 1024, format: source) { [weak mic] buffer, time in
+                mic?.push(buffer.audioBufferList, count: Int(buffer.frameLength),
+                          hostTime: time.isHostTimeValid ? time.hostTime : 0)
             }
-            self.sink = sink
-            stage = "マイク入力グラフへの接続"
-            engine.attach(sink)
-            engine.connect(input, to: sink, format: source)
             stage = "AVAudioEngineの準備"
             engine.prepare()
             stage = "AVAudioEngineの起動"
@@ -246,9 +244,10 @@ final class HaruAudio {
 
     func stop() {
         engine.stop()
+        tappedInput?.removeTap(onBus: 0)
+        tappedInput = nil
         mic?.stop()
         mic = nil
-        if let sink { engine.detach(sink); self.sink = nil }
         if let sourceNode { engine.detach(sourceNode); self.sourceNode = nil }
         if let previous {
             if #available(iOS 18.2, *), let previousEchoPreference {
