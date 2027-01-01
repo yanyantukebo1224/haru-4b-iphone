@@ -36,11 +36,11 @@ private final class HaruMicInput {
         // The input buffer must use the hardware microphone's native rate.
         // The previous code used the model/output rate here, which mislabeled
         // 48 kHz microphone frames as 16 kHz before conversion.
-        guard source.sampleRate > 0, source.channelCount > 0,
-              let mono = AVAudioFormat(standardFormatWithSampleRate: source.sampleRate, channels: 1),
+        guard format.sampleRate > 0, format.channelCount > 0,
+              let mono = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1),
               let input = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: AVAudioFrameCount(Self.maxFrames)),
               let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity:
-                AVAudioFrameCount(ceil(Double(Self.maxFrames) * target.sampleRate / source.sampleRate)) + 64),
+                AVAudioFrameCount(ceil(Double(Self.maxFrames) * target.sampleRate / format.sampleRate)) + 64),
               let converter = AVAudioConverter(from: mono, to: target) else { throw HaruError.audioFormat }
         self.input = input
         self.output = output
