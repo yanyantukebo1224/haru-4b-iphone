@@ -1,0 +1,72 @@
+name: iOS build (original branch)
+
+concurrency:
+  group: haru-ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches: [main, 元のやーつ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-iphone:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 27.1
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
+          xcode-select -p
+          xcodebuild -version
+          swift --version
+          sw_vers
+
+      - name: Verify Metal Toolchain
+        run: |
+          xcrun --find metal
+          xcrun metal -v
+
+      - name: Resolve Swift packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project Haru.xcodeproj \
+            -scheme Haru
+
+      - name: Build iPhone app (unsigned)
+        run: |
+          xcodebuild build \
+            -project Haru.xcodeproj \
+            -scheme Haru \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/HaruDerivedData" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package and validate unsigned IPA
+        run: |
+          APP="$RUNNER_TEMP/HaruDerivedData/Build/Products/Release-iphoneos/Haru.app"
+          PAYLOAD="$RUNNER_TEMP/Payload"
+          IPA="$RUNNER_TEMP/Haru-4B-AI-unsigned.ipa"
+          test -d "$APP"
+          rm -rf "$PAYLOAD" "$IPA"
+          mkdir -p "$PAYLOAD"
+          ditto "$APP" "$PAYLOAD/Haru.app"
+          ditto -c -k --sequesterRsrc --keepParent "$PAYLOAD" "$IPA"
+          test -s "$IPA"
+          unzip -t "$IPA"
+          unzip -l "$IPA" | grep -q 'Payload/Haru.app/Info.plist'
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Haru-4B-AI-original-branch-unsigned-IPA
+          path: ${{ runner.temp }}/Haru-4B-AI-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
