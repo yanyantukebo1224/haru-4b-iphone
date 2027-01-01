@@ -15,15 +15,15 @@ permissions:
 jobs:
   build-iphone:
     # Use a standard GitHub-hosted Apple Silicon image instead of a custom xcode-27 label.
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode 26.3
+      - name: Select Xcode 27.1
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+          sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
           xcode-select -p
           xcodebuild -version
           swift --version
