@@ -170,9 +170,18 @@ final class HaruAudio {
         previousBufferDuration = session.preferredIOBufferDuration
         var stage = "AVAudioSessionのカテゴリ設定"
         do {
-            try session.setCategory(.playAndRecord, mode: usesVoiceProcessing ? .voiceChat : .default,
-                                    options: [.defaultToSpeaker, .allowBluetoothHFP])
-            try? session.setPreferredIOBufferDuration(0.01)
+            // VoiceChat is the preferred path for speakerphone conversation.
+            // If that graph cannot start, use Measurement for the raw-model path:
+            // it avoids the default system processing chain and does not request
+            // Bluetooth HFP while diagnosing the built-in microphone/speaker route.
+            let mode: AVAudioSession.Mode = usesVoiceProcessing ? .voiceChat : .measurement
+            let options: AVAudioSession.CategoryOptions = usesVoiceProcessing
+                ? [.defaultToSpeaker, .allowBluetoothHFP]
+                : [.defaultToSpeaker]
+            try session.setCategory(.playAndRecord, mode: mode, options: options)
+            // A 20 ms I/O quantum is more tolerant of hardware I/O constraints
+            // than the previous 10 ms request; the model still consumes 24 kHz frames.
+            try? session.setPreferredIOBufferDuration(0.02)
             if !usesVoiceProcessing, #available(iOS 18.2, *), session.isEchoCancelledInputAvailable {
                 previousEchoPreference = session.prefersEchoCancelledInput
                 try? session.setPrefersEchoCancelledInput(true)
